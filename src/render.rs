@@ -16,8 +16,17 @@ pub fn get_buffer_pixels(buffer: &WlBuffer) -> Option<(i32, i32, Vec<u8>)> {
         if width == 0 || height == 0 {
             return None;
         }
-        log::debug!("get_buffer_pixels: {:?}  {}x{}  stride={}", data.format, width, height, stride);
-        let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
+        log::debug!("get_buffer_pixels: {:?}  {}x{}  stride={} offset={}", data.format, width, height, stride, data.offset);
+        // `ptr`/`len` describe the whole pool; `data.offset` is the byte offset of
+        // THIS buffer within it. Clients (foot, Firefox/zen, …) sub-allocate many
+        // buffers from one large pool, so the offset is frequently non-zero — it
+        // MUST be applied or we read the wrong (often zero-filled) region.
+        let offset = data.offset.max(0) as usize;
+        if offset >= len {
+            log::warn!("get_buffer_pixels: buffer offset {} >= pool len {}", offset, len);
+            return None;
+        }
+        let slice = unsafe { std::slice::from_raw_parts(ptr.add(offset), len - offset) };
         let mut pixels = vec![0u8; (width * height * 4) as usize];
 
         if stride == width * 4 {
